@@ -1,48 +1,73 @@
-import os
 import telebot
-from yt_dlp import YoutubeDL
 import whisper
+import os
+import yt_dlp
+import time
 
-# ضع توكن البوت الخاص بك هنا (من @BotFather)
-TOKEN = '7991270386:AAGHF_dO1TEienpFZPbXr8XZN3Do_E-fpf4'
-bot = telebot.TeleBot(TOKEN)
+# بياناتك الأساسية
+API_TOKEN = '7991270386:AAGHF_dO1TeienpFZPbXr8XZN3Do_E-fpf4'
+CREATOR_NAME = "Diablo"
+INSTA_URL = "https://instagram.com/of65i"
 
-# تحميل نموذج Whisper (الصغير ليكون سريعاً)
-model = whisper.load_model("base")
+# إعداد البوت
+bot = telebot.TeleBot(API_TOKEN, threaded=False)
 
+# تحميل موديل الذكاء الاصطناعي
+print("Loading Whisper Model... please wait.")
+model = whisper.load_model("tiny")
+
+def download_audio(url):
+    file_name = f"audio_{int(time.time())}"
+    ydl_opts = {
+        'format': 'bestaudio/best',
+        'outtmpl': file_name,
+        'postprocessors': [{
+            'key': 'FFmpegExtractAudio',
+            'preferredcodec': 'mp3',
+            'preferredquality': '128',
+        }],
+        'quiet': True,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([url])
+    return f"{file_name}.mp3"
+
+# رسالة الترحيب عند إرسال /start
 @bot.message_handler(commands=['start'])
-def welcome(message):
-    bot.reply_to(message, "أهلاً بك! أرسل لي رابط فيديو من يوتيوب أو تيك توك وسأقوم بترجمته لك.")
+def send_welcome(message):
+    welcome_text = (
+        f"🤖 أهلاً بك في بوت ترجمة الفيديوهات!\n\n"
+        f"✅ وظيفتي: تحويل صوت فيديوهات اليوتيوب إلى نص وترجمتها فوراً.\n"
+        f"🛠️ تم تطوير هذا البوت بواسطة المبدع: **{Diablo}**\n\n"
+        f"📱 تابع الصانع على إنستغرام:\n{https://www.instagram.com/of65i/}\n\n"
+        f"فقط أرسل لي رابط يوتيوب الآن وسأبدأ بالعمل! 👇"
+    )
+    bot.reply_to(message, welcome_text, parse_mode="Markdown")
 
+# معالجة الروابط
 @bot.message_handler(func=lambda message: True)
-def process_video(message):
-    chat_id = message.chat.id
+def handle_message(message):
     url = message.text
-    
-    if not url.startswith('http'):
-        bot.send_message(chat_id, "من فضلك أرسل رابطاً صحيحاً.")
-        return
+    if "youtube.com" in url or "youtu.be" in url:
+        status = bot.reply_to(message, "⏳ جاري المعالجة.. لا تقلق، اللابتوب سليم والترجمة قادمة!")
+        audio_path = None
+        try:
+            audio_path = download_audio(url)
+            result = model.transcribe(audio_path, task="translate")
+            bot.edit_message_text(f"📝 الترجمة المكتملة:\n\n{result['text']}", message.chat.id, status.message_id)
+        except Exception as e:
+            bot.edit_message_text(f"❌ حدث خطأ أثناء المعالجة: {str(e)}", message.chat.id, status.message_id)
+        finally:
+            if audio_path and os.path.exists(audio_path):
+                os.remove(audio_path)
+    else:
+        bot.reply_to(message, "⚠️ من فضلك أرسل رابط يوتيوب صحيح.")
 
-    bot.send_message(chat_id, "بدأت العمل.. جاري تحميل الفيديو ومعالجته (قد يستغرق ذلك دقائق)...")
-
+# نظام التشغيل المستمر لتفادي الـ Timeout
+print(f"Bot started by {Diablo}!")
+while True:
     try:
-        # تحميل الفيديو
-        ydl_opts = {'outtmpl': 'video.mp4', 'format': 'mp4/best'}
-        with YoutubeDL(ydl_opts) as ydl:
-            ydl.download([url])
-
-        # الترجمة باستخدام الذكاء الاصطناعي
-        # سيقوم Whisper بسماع الفيديو وترجمته للعربية فوراً
-        result = model.transcribe("video.mp4", task="translate") 
-        
-        # إرسال الفيديو مع النص المترجم
-        with open('video.mp4', 'rb') as video:
-            bot.send_video(chat_id, video, caption=f"تمت الترجمة بنجاح:\n\n{result['text'][:1000]}")
-
-        # حذف الفيديو من السيرفر لتوفير المساحة
-        os.remove("video.mp4")
-        
+        bot.infinity_polling(timeout=90, long_polling_timeout=90)
     except Exception as e:
-        bot.send_message(chat_id, f"حدث خطأ أثناء المعالجة: {str(e)}")
-
-bot.polling()
+        print(f"Error: {e}. Restarting in 5 seconds...")
+        time.sleep(5)
