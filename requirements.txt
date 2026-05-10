@@ -1,3 +1,5 @@
-pyTelegramBotAPI
-yt-dlp
-openai-whisper
+telebot
+whisper
+os
+yt_dlp
+time
